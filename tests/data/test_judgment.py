@@ -504,3 +504,71 @@ def test_exports() -> None:
         "RegionResponseRow",
         "load_judgment_study",
     }
+
+
+def _two_experiment_fake() -> tuple[_FakePds, str, str]:
+    other = _EXPERIMENT.rsplit("/", 1)[0] + "/other"
+    other_set = JudgmentSet(
+        agent=AgentRef(id="mturk/3", name="Worker 3"),
+        judgments=(_item(_ITEM_1, 50),),
+        experimentRef=other,
+        createdAt=_NOW,
+    )
+    other_def = ExperimentDef(
+        name="Other", taskType="magnitude", scaleMin=0, scaleMax=100, createdAt=_NOW
+    )
+    fake = _study_fake()
+    records = {
+        _EXPERIMENT_DEF_NSID: [
+            _envelope(other, other_def),
+            _envelope(_EXPERIMENT, _experiment()),
+        ],
+        _JUDGMENT_SET_NSID: [
+            _envelope(_SET_A, _set_a()),
+            _envelope(_SET_A.rsplit("/", 1)[0] + "/other", other_set),
+            _envelope(_SET_B, _set_b()),
+        ],
+        _EXPRESSION_NSID: list(fake.list_records("", _EXPRESSION_NSID)),
+    }
+    return _FakePds(records), _EXPERIMENT, other
+
+
+def test_judgment_study_is_scoped_to_its_experiment() -> None:
+    fake, demo, other = _two_experiment_fake()
+    study = load_judgment_study(demo, source="pds", pds_client=fake)  # ty: ignore[invalid-argument-type]
+    assert study.experiment is not None
+    assert study.experiment.name == "Demo"
+    assert study.scale == (1, 7)
+    assert [p.id for p in study.participants()] == ["mturk/1", "mturk/2"]
+    assert len(study.judgment_sets()) == 2
+    assert [d.maximum for d in study.item_distributions()] == [7, 3]
+    assert study.to_arrow().num_rows == 4
+    study = load_judgment_study(other, source="pds", pds_client=fake)  # ty: ignore[invalid-argument-type]
+    assert study.scale == (0, 100)
+    assert [p.id for p in study.participants()] == ["mturk/3"]
+    assert len(study.judgments()) == 1
+
+
+def test_judgment_study_scope_accepts_a_handle_authority() -> None:
+    fake, demo, _ = _two_experiment_fake()
+    tail = demo.removeprefix("at://").split("/", 1)[1]
+    uri = f"at://judgment.demo.example/{tail}"
+    study = load_judgment_study(uri, source="pds", pds_client=fake)  # ty: ignore[invalid-argument-type]
+    assert study.scale == (1, 7)
+    assert len(study.judgments()) == 4
+
+
+def test_judgment_study_of_an_account_is_not_scoped() -> None:
+    fake, demo, _ = _two_experiment_fake()
+    account = demo.removeprefix("at://").split("/", 1)[0]
+    study = load_judgment_study(f"at://{account}", source="pds", pds_client=fake)  # ty: ignore[invalid-argument-type]
+    assert len(study.judgments()) == 5
+
+
+def test_scoped_judgment_study_without_its_experiment() -> None:
+    fake, demo, _ = _two_experiment_fake()
+    missing = demo.rsplit("/", 1)[0] + "/missing"
+    study = load_judgment_study(missing, source="pds", pds_client=fake)  # ty: ignore[invalid-argument-type]
+    assert study.experiment is None
+    assert study.scale == (None, None)
+    assert len(study.judgments()) == 0

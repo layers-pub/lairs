@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Judgment studies of one experiment.** A `JudgmentStudy` loaded from an
+  experiment definition is scoped to that experiment. Its scale, judgment sets,
+  participants, item distributions, and Parquet views no longer mix in the other
+  experiments of an account that holds several, and `lairs judgments` prints the
+  experiment it was asked for.
+- **`lairs pull-dataset --with-references` and citations of other lexicons.** Only
+  accounts cited for Layers records are pulled. An account cited for another
+  lexicon's record, for instance a chive submission in a person's own account, is
+  listed in `external_refs`. The pull used to fail when such an account was on
+  another PDS.
+- **`lairs pull-dataset --with-annotations` and acquisition records.** The
+  `acquisition` account of a dataset is pulled with its other record types.
+
 ## [0.10.5] - 2026-11-25
 
 ### Fixed

@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING
 import didactic.api as dx
 import pyarrow as pa
 
-from lairs._aturi import authority_of
+from lairs._aturi import authority_of, nsid_of, rkey_of
 from lairs.data._loader import decode_envelope, load_graph
 from lairs.data.dataset import Dataset
 from lairs.records._generated import expression as expression_records
@@ -58,6 +58,7 @@ __all__ = [
 _EXPERIMENT_DEF_NSID = "pub.layers.judgment.experimentDef"
 _JUDGMENT_SET_NSID = "pub.layers.judgment.judgmentSet"
 _EXPRESSION_NSID = "pub.layers.expression.expression"
+_DID_PREFIX = "did:"
 
 # the study's own records: the experiment definition and the judgment sets. The
 # study authority is enumerated for these; refs are not followed per-item, since
@@ -426,7 +427,10 @@ class JudgmentStudy:
         pool is created.
     uri : str or None, optional
         The AT-URI the study was loaded from (an experiment definition or the
-        judgment-namespace account).
+        judgment-namespace account). When it is an experiment definition, the
+        study is scoped to that experiment: its scale, judgment sets,
+        participants, and item distributions leave out the other experiments in
+        the pool.
 
     Attributes
     ----------
@@ -475,7 +479,19 @@ class JudgmentStudy:
 
     @property
     def experiment(self) -> judgment_records.ExperimentDef | None:
-        """Return the study's experiment definition, or ``None`` when unloaded."""
+        """Return the study's experiment definition, or ``None`` when unloaded.
+
+        A study scoped to an experiment returns that experiment. Any other study
+        returns the first experiment definition in pool order.
+        """
+        if self._is_scoped():
+            for ref in self.pool.uris():
+                model = self.pool.get(ref)
+                if isinstance(model, judgment_records.ExperimentDef) and self._in_scope(
+                    ref
+                ):
+                    return model
+            return None
         for ref in self.pool.uris():
             model = self.pool.get(ref)
             if isinstance(model, judgment_records.ExperimentDef):
@@ -490,8 +506,30 @@ class JudgmentStudy:
             return (None, None)
         return (experiment.scaleMin, experiment.scaleMax)
 
+    def _is_scoped(self) -> bool:
+        """Return whether the study is of one experiment definition."""
+        return self.uri is not None and nsid_of(self.uri) == _EXPERIMENT_DEF_NSID
+
+    def _in_scope(self, experiment_uri: str) -> bool:
+        """Return whether an experiment definition is the one the study is of.
+
+        The study's own AT-URI may name its account by handle while records cite
+        it by DID. Both name the same record when the rest of the AT-URI agrees,
+        since a study's records are read from one account.
+        """
+        if not self._is_scoped() or self.uri is None:
+            return True
+        if experiment_uri == self.uri:
+            return True
+        if authority_of(self.uri).startswith(_DID_PREFIX):
+            return False
+        return (nsid_of(experiment_uri), rkey_of(experiment_uri)) == (
+            nsid_of(self.uri),
+            rkey_of(self.uri),
+        )
+
     def _judgment_sets(self) -> list[judgment_records.JudgmentSet]:
-        """Return the pooled judgment-set records, in pool order."""
+        """Return the judgment-set records in the study's scope, in pool order."""
         return [
             model
             for ref in self.pool.uris()
@@ -499,6 +537,7 @@ class JudgmentStudy:
                 (model := self.pool.get(ref)),
                 judgment_records.JudgmentSet,
             )
+            and self._in_scope(model.experimentRef)
         ]
 
     def judgment_sets(self) -> Dataset[judgment_records.JudgmentSet]:

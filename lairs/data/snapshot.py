@@ -82,6 +82,7 @@ _ROLE_REFERENCE = "reference"
 # the second NSID segment of every pub.layers record collection. a dataset's
 # record-type accounts are named ``<namespace>.<stem>`` after these.
 _NAMESPACES: tuple[str, ...] = (
+    "acquisition",
     "alignment",
     "annotation",
     "changelog",
@@ -122,6 +123,7 @@ _SCANNED_COLLECTIONS = frozenset(
 )
 
 _AT_PREFIX = "at://"
+_LAYERS_PREFIX = "pub.layers."
 _MIN_URI_PARTS = 2
 
 
@@ -626,8 +628,15 @@ class _Plan:
         return self._with_references or nsid_of(uri) in _SCANNED_COLLECTIONS
 
     def follows(self, collections: set[str]) -> bool:
-        """Return whether a cited authority should be pulled."""
-        return self._with_references or bool(collections & _CORE_COLLECTIONS)
+        """Return whether a cited authority should be pulled.
+
+        Only Layers records are followed. A citation of another lexicon's record
+        (a paper's submission, for instance) often names a person's own account,
+        which may be on another PDS and is not part of the dataset.
+        """
+        if self._with_references:
+            return any(nsid.startswith(_LAYERS_PREFIX) for nsid in collections)
+        return bool(collections & _CORE_COLLECTIONS)
 
 
 def _queue_cited(plan: _Plan, client: PdsClient) -> None:
@@ -865,8 +874,9 @@ def pull_dataset(  # noqa: PLR0913  (a pull threads several independent knobs)
     (segmentation, annotation, alignment, and the rest) are pulled too, found
     by the ``<namespace>.<stem>`` handle convention, since annotations point at
     expressions and are not reachable from the corpus by reference. With
-    ``with_references`` every account any pulled record cites is pulled as
-    well (ontologies, eprints).
+    ``with_references`` every account whose Layers records any pulled record
+    cites is pulled as well (ontologies, eprints). Accounts cited only for other
+    lexicons' records are listed in the pin's ``external_refs``.
 
     Each account is fetched as one repository archive, streamed to disk and
     read back one record at a time, staged exactly as served, and committed as
@@ -893,7 +903,8 @@ def pull_dataset(  # noqa: PLR0913  (a pull threads several independent knobs)
     with_annotations : bool, optional
         Whether to pull the dataset's sibling record-type accounts.
     with_references : bool, optional
-        Whether to pull every account a pulled record cites.
+        Whether to pull every account whose Layers records a pulled record
+        cites.
     refresh : bool, optional
         Whether to re-fetch accounts whose pinned commit is still current.
     progress : collections.abc.Callable or None, optional
