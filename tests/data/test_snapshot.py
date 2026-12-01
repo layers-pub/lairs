@@ -367,6 +367,40 @@ def test_pull_with_references_adds_every_cited_account(tmp_path: Path) -> None:
     assert pin.with_references
 
 
+def test_pull_with_references_leaves_out_other_lexicons(tmp_path: Path) -> None:
+    pds = _dataset()
+    author = "did:plc:author"
+    pds.accounts[_ANNOTATION_DID].records["pub.layers.eprint.eprint/paper"] = {
+        "$type": "pub.layers.eprint.eprint",
+        "submission": f"at://{author}/pub.chive.eprint.submission/3kpaper",
+    }
+    pin = _pull(
+        pds,
+        tmp_path / "tb",
+        with_annotations=True,
+        with_references=True,
+    )
+    assert author not in {account.did for account in pin.accounts}
+    assert pin.external_refs == (author,)
+    assert pin.complete
+
+
+def test_pull_with_annotations_adds_the_acquisition_account(tmp_path: Path) -> None:
+    pds = _dataset()
+    did = "did:plc:acquisition"
+    pds.accounts[did] = _Account(
+        f"acquisition.{_STEM}",
+        {
+            "pub.layers.acquisition.participant/p1": {
+                "$type": "pub.layers.acquisition.participant",
+            },
+        },
+    )
+    pin = _pull(pds, tmp_path / "tb", with_annotations=True)
+    roles = {account.did: account.role for account in pin.accounts}
+    assert roles[did] == "acquisition"
+
+
 def test_pull_resolves_a_handle_authority(tmp_path: Path) -> None:
     pds = _dataset()
     uri = f"at://corpus.{_STEM}/pub.layers.corpus.corpus/main"

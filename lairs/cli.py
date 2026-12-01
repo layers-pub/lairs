@@ -871,10 +871,12 @@ def _run_pull_dataset(args: argparse.Namespace) -> int:
     print(f"  content sha256  {pin.content_sha256}")
     print(f"  pin             {into / snapshot.PIN_FILE}")
     if pin.external_refs:
-        print(
-            f"  {len(pin.external_refs)} cited account(s) not pulled "
-            "(pass --with-references to include them)",
+        hint = (
+            ""
+            if args.with_references
+            else " (pass --with-references to include the Layers ones)"
         )
+        print(f"  {len(pin.external_refs)} cited account(s) not pulled{hint}")
     if args.tag is not None and pin.revision is not None:
         Repository.open(into).tag(args.tag, revision=pin.revision)
         print(f"  tagged          {args.tag}")
